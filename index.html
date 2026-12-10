@@ -1080,7 +1080,7 @@ function pintarTraspasos() {
   T.sort((a, b) => (b.suc_des === SUC) - (a.suc_des === SUC) || b.dias - a.dias);
   $("#cntTras").textContent = T.length; $("#cntTras").classList.toggle("hidden", !T.length);
   $("#traspasos").innerHTML = T.length ? T.map(t => '<button class="tras' + (t.dias > 14 ? " viejo" : t.dias > 3 ? " tarde" : "") + '" data-suc="' + t.suc + '" data-id="' + t.tra_id + '"><div><div class="ruta">' + esc(SUCS[t.suc_ori] || t.alias_ori) +
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(SUCS[t.suc_des] || t.alias_des) + '</div><div class="f">folio ' + t.folio + " · " + Number(t.piezas || 0) + " pzas · salió el " + t.fecha + vhSello(t) + '</div></div><div class="dias num">' + t.dias + '<small>' + (t.dias === 1 ? "día" : "días") + '</small></div></button>').join("")
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(SUCS[t.suc_des] || t.alias_des) + '</div><div class="f">folio ' + t.folio + " · " + Number(t.piezas || 0) + " pzas · salió el " + thF(t.fecha) + vhSello(t) + '</div></div><div class="dias num">' + t.dias + '<small>' + (t.dias === 1 ? "día" : "días") + '</small></div></button>').join("")
     : '<div class="vacio">No hay mercancía en camino a Monterrey.</div>';
   $("#traspasos").querySelectorAll(".tras").forEach(b => b.addEventListener("click", () => abrirTraspaso(+b.dataset.suc, +b.dataset.id)));
 }
@@ -1172,7 +1172,7 @@ function thPintar() {
   $("#thLista").innerHTML = L.length ? L.map(t => { const st = String(Number(t.status));
     return '<button class="tras' + (st === "-1" ? " cancel" : "") + '" data-suc="' + t.suc + '" data-id="' + t.tra_id + '"><div><div class="ruta">' + esc(thNombre(t.suc_ori, t.alias_ori)) +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(thNombre(t.suc_des, t.alias_des)) + '</div><div class="f num">folio ' + t.folio + " · " + Number(t.piezas || 0) + " pzas · envío " + thF(t.fecha) +
-      " · aplicación " + (st === "2" && t.fecha_apl ? thF(t.fecha_apl) : "N/A") + (st === "-1" && t.fecha_can ? " · cancelado " + thF(t.fecha_can) : "") + vhSello(t) + '</div></div><span class="est e' + st + '">' + (ET[st] || "Estado " + st) + '</span></button>'; }).join("")
+      (st === "2" ? " · aplicación " + (t.fecha_apl ? thF(t.fecha_apl) : "sin fecha") : "") + (st === "-1" && t.fecha_can ? " · cancelado " + thF(t.fecha_can) : "") + vhSello(t) + '</div></div><span class="est e' + st + '">' + (ET[st] || "Estado " + st) + '</span></button>'; }).join("")
     : '<div class="vacio">' + (TH.filas.length ? "Ningún traspaso coincide con los filtros." : "No hubo traspasos en esas fechas.") + '</div>';
   $("#thLista").querySelectorAll(".tras").forEach(b => b.addEventListener("click", () => abrirTraspaso(+b.dataset.suc, +b.dataset.id)));
 }
@@ -2182,13 +2182,15 @@ function czAchica(file) {
     fr.readAsDataURL(file);
   });
 }
+// buscar sin acentos: en la bodega se teclea «bateria», en el catálogo dice «Batería»
+const czSinAc = s => String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function czBusca(q) {
-  q = (q || "").trim().toLowerCase();
+  q = czSinAc((q || "").trim());
   if (q.length < 2 || !CZCAT) return [];
   const partes = q.split(/\s+/);
   const out = [];
   for (const p of CZCAT) {
-    const txt = (p.sku + " " + p.model + " " + p.name + " " + p.brand).toLowerCase();
+    const txt = p.bsc || (p.bsc = czSinAc(p.sku + " " + p.model + " " + p.name + " " + p.brand));   // se calcula una vez por producto, no en cada tecla
     if (partes.every(t => txt.includes(t))) { out.push(p); if (out.length >= 200) break; }
   }
   const gi = p => { const k = CZ_G.indexOf(p.grade); return k < 0 ? 9 : k; };
