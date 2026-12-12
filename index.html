@@ -942,7 +942,7 @@ function cpFormaHtml(e, tipo) {
   const precio = cat && cat.p1 ? Number(cat.p1) : "";
   if (tipo === "venta") return '<div class="cpForma"><b>Vender ' + esc(e.clave) + '</b> — propiedad de HandyMan (no va a SICAR)' +
     '<div class="campos"><div><label>Piezas (hay ' + e.piezas + ')</label><input id="cpPzas" type="number" min="1" max="' + e.piezas + '" value="1" inputmode="numeric"></div>' +
-    '<div><label>Precio por pieza $</label><input id="cpPrecio" type="number" min="0" step="any" value="' + precio + '" inputmode="decimal"></div>' +
+    '<div><label>Precio por pieza $</label><input id="cpPrecio" type="number" min="0.01" step="any" value="' + precio + '" inputmode="decimal"></div>' +
     '<div style="flex:1;min-width:160px"><label>Nota (opcional)</label><input id="cpNota" class="ancha" placeholder="cliente, folio, etc."></div>' +
     '<button type="button" class="pdfbtn" id="cpConfirma">Registrar venta</button></div><div class="cpMal" id="cpMal"></div></div>';
   return '<div class="cpForma"><b>Ajustar ' + esc(e.clave) + '</b> — corrige la existencia propia (hay ' + e.piezas + ')' +
@@ -992,7 +992,9 @@ function cpAmarra() {
     if (ab.tipo === "venta") {
       const precio = Number($("#cpPrecio").value);
       if (!(n >= 1 && n <= e.piezas)) { $("#cpMal").textContent = "Piezas: de 1 a " + e.piezas + "."; return; }
-      if (!(precio >= 0) || $("#cpPrecio").value === "") { $("#cpMal").textContent = "Falta el precio de venta."; return; }
+      // precio > 0: una venta en $0 saca la pieza sin cobrar y no se puede deshacer (la bitácora es inmutable y
+      // el ajuste no mueve dinero). Para que salga sin cobrar está el ajuste, que sí pide nota.
+      if (!(precio > 0) || $("#cpPrecio").value === "") { $("#cpMal").textContent = "El precio de venta tiene que ser mayor que $0. Si la pieza sale sin cobrar, usa Ajustar con nota."; return; }
       cpManda({p_tipo: "venta", p_clave: e.clave, p_modelo: e.modelo, p_calificacion: e.calificacion, p_descripcion: e.descripcion,
                p_piezas: n, p_precio: precio, p_nota: nota}, "#cpMal");
     } else {
@@ -1044,7 +1046,7 @@ function cpPdf() {
     "tr{break-inside:avoid}" +
     '</style></head><body>' +
     '<button class="boton" onclick="print()">Imprimir / Guardar PDF</button>' +
-    '<div class="enc"><h1>Inventario propio HandyMan<small>Mercancía propiedad de HandyMan, fuera del inventario de SICAR · corte del' + ff + '</small></h1><span class="logo">HANDYMAN</span></div>' +
+    '<div class="enc"><h1>Inventario propio HandyMan<small>Mercancía propiedad de HandyMan, fuera del inventario de SICAR · corte del ' + ff + '</small></h1><span class="logo">HANDYMAN</span></div>' +
     '<p style="margin:6px 0 10px;font-size:13px;color:#555"><b>' + filas.length + (filas.length === 1 ? " clave" : " claves") + " · " + pz + (pz === 1 ? " pieza" : " piezas") + ".</b> La casilla sirve para marcar al contar físicamente; la clave trae la calificación exacta.</p>" +
     "<table>" + cuerpo + "</table>" +
     '<div style="text-align:right;font-weight:700;padding:8px 7px">Total: ' + pz + (pz === 1 ? " pieza" : " piezas") + "</div>" +
@@ -2184,13 +2186,16 @@ function czAchica(file) {
 }
 // buscar sin acentos: en la bodega se teclea «bateria», en el catálogo dice «Batería»
 const czSinAc = s => String(s == null ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// «2953-20» también se encuentra como «295320»: se añade la copia sin guiones ni puntos; los espacios se quedan,
+// así no se juntan palabras distintas
+const czConSinGuion = t => t + " " + t.replace(/[^a-z0-9\s]+/g, "");
 function czBusca(q) {
   q = czSinAc((q || "").trim());
   if (q.length < 2 || !CZCAT) return [];
   const partes = q.split(/\s+/);
   const out = [];
   for (const p of CZCAT) {
-    const txt = p.bsc || (p.bsc = czSinAc(p.sku + " " + p.model + " " + p.name + " " + p.brand));   // se calcula una vez por producto, no en cada tecla
+    const txt = p.bsc || (p.bsc = czConSinGuion(czSinAc(p.sku + " " + p.model + " " + p.name + " " + p.brand)));   // se calcula una vez por producto, no en cada tecla
     if (partes.every(t => txt.includes(t))) { out.push(p); if (out.length >= 200) break; }
   }
   const gi = p => { const k = CZ_G.indexOf(p.grade); return k < 0 ? 9 : k; };
@@ -2423,7 +2428,7 @@ function czPdfDe(CZ, op) {   // CZ local = el documento que se imprime
     '<div class="met"><table>' +
     '<tr><td>Fecha de emisión</td><td>' + ff + '</td></tr>' +
     '<tr><td>Vigencia</td><td>' + esc(CZ.vigencia || CZ_VIGENCIA_BASE) + '</td></tr>' +
-    '<tr><td>Moneda</td><td>MXN · Peso Mexicano</td></tr>' +
+    '<tr><td>Moneda</td><td>MXN · peso mexicano</td></tr>' +
     '<tr><td>Artículos</td><td>' + CZ.items.length + (CZ.items.length === 1 ? " renglón" : " renglones") + ' · ' + pz + ' pzas</td></tr>' +
     '</table></div></div>' +
     '<table class="art"><thead><tr><td>#</td><td></td><td class="pz">Cant</td><td>Descripción</td><td class="pr">Precio unitario</td><td class="pr">Importe</td></tr></thead><tbody>' + cuerpo + '</tbody></table>' +
@@ -2438,7 +2443,7 @@ function czPdfDe(CZ, op) {   // CZ local = el documento que se imprime
     '<div class="acciones"><a class="acc lleno" href="https://wa.me/528125887312?text=' + encodeURIComponent((op.saludo || "Hola, me interesa la cotización ") + folio) + '">Pedir por WhatsApp</a>' +
     '<a class="acc" href="' + SITIO + '">Ver catálogo en línea</a></div>' +
     '<div class="atte">Atentamente,<b>HANDYMAN · Refacciones y Equipos</b></div>' +
-    '<div class="notapie"><span>Documento informativo: ' + (op.titulo ? "este documento" : "esta cotización") + ' no es un comprobante fiscal (CFDI).</span><span>Página 1 de 1</span></div>' +
+    '<div class="notapie"><span>Documento informativo: ' + (op.titulo ? "este documento" : "esta cotización") + ' no es un comprobante fiscal (CFDI).</span></div>' +
     "</body></html>");
 }
 (function czInicio() {
@@ -2635,7 +2640,7 @@ async function cgNueva() {
   }
   CZ = {cliente: "", vigencia: CZ_VIGENCIA_BASE, iva: CZ.iva, desc: 0, envio: 0, items: []};
   czGuardar(); CG.sucio = false;
-  cgAviso("Lista para otro cliente. La anterior quedó guardada.");
+  cgAviso("Lista para otro cliente.");
   CG.cargado = false; cgCargar(true);
   cgPonerEnPantalla();
 }
