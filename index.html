@@ -587,8 +587,18 @@ const CADA_S = 30, TARDE_MIN = 6, CAIDO_MIN = 15;
 const SUC = 4;                                            // Monterrey: la única sucursal de este tablero
 const SITIO = (CFG.sitio || "https://handyman-tools-mty.netlify.app").replace(/\/$/, "");
 const $ = s => document.querySelector(s);
-const pesos = n => "$" + Math.round(n || 0).toLocaleString("es-MX");
-const pesosC = n => "$" + (Number(n || 0)).toLocaleString("es-MX", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+// el signo va antes del $: «-$6,680», no «$-6,680»
+const pesos = n => { const r = Math.round(Math.abs(n || 0)); return (n < 0 && r ? "-$" : "$") + r.toLocaleString("es-MX"); };
+const pesosC = n => { const v = Math.abs(Number(n || 0)); return (Number(n) < 0 && v >= .005 ? "-$" : "$") + v.toLocaleString("es-MX", {minimumFractionDigits: 2, maximumFractionDigits: 2}); };
+const pl = (n, uno, varios) => n + " " + (n === 1 ? uno : varios);   // «1 pza» / «2 pzas»
+// SICAR a veces no devuelve el detalle: sin esto la hoja pinta «Artículos» vacío y al pie el total, sin explicar nada
+const SIN_DET = '<div class="vacio">SICAR no dio el detalle de este folio; revísalo directo en SICAR.</div>';
+// el error que devuelve la base no le dice nada a quien está en la tienda
+const errHumano = e => { const m = String((e && e.message) || e);
+  return /PGRST|schema cache|does not exist|no existe|404/i.test(m) ? "La base todavía no tiene lista esa consulta; avísale a la oficina."
+    : /Failed to fetch|NetworkError|network|load failed/i.test(m) ? "No hay conexión con la base; revisa el internet y vuelve a abrir la hoja."
+    : /sesion|JWT|expired/i.test(m) ? "La sesión caducó; vuelve a entrar."
+    : m; };
 const hoyStr = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const hora = f => (f || "").slice(11, 16);
 const nombreCliente = n => (!n || /^p[úu]blico\s+en\s+general$/i.test(n.trim())) ? "Público en general" : n;
@@ -702,7 +712,7 @@ async function refrescar(primera) {
     rCalcula();
   } catch (e) {
     if (e.message === "sesion") { await sb.auth.signOut(); mostrarLogin(); return; }
-    $("#avisos").innerHTML = '<div class="aviso bad">No se pudo leer la base central: ' + esc(e.message) + '</div>';
+    $("#avisos").innerHTML = '<div class="aviso bad">No se pudo leer la base central: ' + esc(errHumano(e)) + '</div>';
   }
 }
 
@@ -761,7 +771,7 @@ function pintarVentas() {
     const cli = v.cli_id != null ? D.clientes[v.suc + ":" + v.cli_id] : null;
     return '<button class="fila' + rClase(v) + '" data-suc="' + v.suc + '" data-id="' + v.ven_id + '"><div class="h num">' + hora(v.fecha) + '</div><div class="q"><div class="a">' + esc(nombreCliente(cli)) +
       (v.status !== 1 ? '<span class="etq cancel">cancelada</span>' : "") + rEtiq(v) + '</div><div class="b">' +
-      v.renglones + (v.renglones === 1 ? " artículo" : " artículos") + " · " + Number(v.piezas) + " pzas" + (Number(v.descuento) ? " · desc. " + pesos(v.descuento) : "") + (v.comprobante ? " · " + v.comprobante : "") +
+      v.renglones + (v.renglones === 1 ? " artículo" : " artículos") + " · " + pl(Number(v.piezas), "pza", "pzas") + "" + (Number(v.descuento) ? " · desc. " + pesos(v.descuento) : "") + (v.comprobante ? " · " + v.comprobante : "") +
       '</div></div><div class="m num">' + pesos(v.total) + '</div></button>';
   }).join("") : '<div class="vacio">' + rSinVentas() + ' en Monterrey.</div>';
   $("#ventas").querySelectorAll(".fila").forEach(b => b.addEventListener("click", () => abrirVenta(+b.dataset.suc, +b.dataset.id)));
@@ -778,14 +788,14 @@ async function abrirVenta(suc, id) {
       q("sicar_venta_pago", "select=tipo,total,borrado&suc=eq." + suc + "&ven_id=eq." + id)]);
     const cli = v.cli_id != null ? nombreCliente(D.clientes[suc + ":" + v.cli_id] || "cliente " + v.cli_id) : "Público en general";
     let h = '<div class="kv"><span class="k">Cliente</span><span class="v">' + esc(cli) + '</span></div>';
-    h += '<h4>Artículos</h4>' + det.map(d => '<div class="art' + (d.borrado ? " borrado" : "") + '">' + fotoHtml(d.clave) + '<div><div class="c">' + esc(d.clave) + '</div><div class="d">' + esc(d.descripcion) + '</div></div><div class="i num">' + pesosC(d.importe) + '<small>' + Number(d.cantidad) + " × " + pesosC(d.precio) + (Number(d.descuento) ? " · desc. " + pesosC(d.descuento) : "") + '</small></div></div>').join("");
+    h += '<h4>Artículos</h4>' + (det.length ? "" : SIN_DET) + det.map(d => '<div class="art' + (d.borrado ? " borrado" : "") + '">' + fotoHtml(d.clave) + '<div><div class="c">' + esc(d.clave) + '</div><div class="d">' + esc(d.descripcion) + '</div></div><div class="i num">' + pesosC(d.importe) + '<small>' + Number(d.cantidad) + " × " + pesosC(d.precio) + (Number(d.descuento) ? " · desc. " + pesosC(d.descuento) : "") + '</small></div></div>').join("");
     if (Number(v.descuento)) h += '<div class="kv"><span class="k">Antes de descuento</span><span class="v num">' + pesosC(Number(v.total) + Number(v.descuento)) + '</span></div>';
     if (Number(v.descuento)) h += '<div class="kv"><span class="k">Descuento</span><span class="v num">− ' + pesosC(v.descuento) + '</span></div>';
     h += rCajon(v, det);
     h += '<div class="kv"><span class="k">Total</span><span class="v total num">' + pesosC(v.total) + '</span></div>';
     h += '<h4>Forma de pago</h4>' + (pag.length ? pag.filter(p => !p.borrado).map(p => '<div class="kv"><span class="k">' + esc(p.tipo || "pago") + '</span><span class="v num">' + pesosC(p.total) + '</span></div>').join("") : '<div class="vacio">Sin pagos registrados.</div>');
     $("#cajonCuerpo").innerHTML = h;
-  } catch (e) { $("#cajonCuerpo").innerHTML = '<div class="aviso bad">No se pudo cargar el detalle: ' + esc(e.message) + '</div>'; }
+  } catch (e) { $("#cajonCuerpo").innerHTML = '<div class="aviso bad">No se pudo cargar el detalle: ' + esc(errHumano(e)) + '</div>'; }
 }
 
 
@@ -1077,12 +1087,12 @@ function pintarTraspasos() {
   const hoy = new Date(hoyStr() + "T00:00:00");
   const T = D.traspasos.map(t => ({...t, dias: Math.round((hoy - new Date(t.fecha + "T00:00:00")) / 86400000)})).sort((a, b) => b.dias - a.dias);
   const pz = T.reduce((a, t) => a + Number(t.piezas || 0), 0);
-  $("#trasResumen").textContent = T.length ? T.length + " en camino · " + pz + " piezas" : "";
+  $("#trasResumen").textContent = T.length ? T.length + " en camino · " + pl(pz, "pieza", "piezas") : "";
   // los que vienen hacia Monterrey primero
   T.sort((a, b) => (b.suc_des === SUC) - (a.suc_des === SUC) || b.dias - a.dias);
   $("#cntTras").textContent = T.length; $("#cntTras").classList.toggle("hidden", !T.length);
   $("#traspasos").innerHTML = T.length ? T.map(t => '<button class="tras' + (t.dias > 14 ? " viejo" : t.dias > 3 ? " tarde" : "") + '" data-suc="' + t.suc + '" data-id="' + t.tra_id + '"><div><div class="ruta">' + esc(SUCS[t.suc_ori] || t.alias_ori) +
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(SUCS[t.suc_des] || t.alias_des) + '</div><div class="f">folio ' + t.folio + " · " + Number(t.piezas || 0) + " pzas · salió el " + thF(t.fecha) + vhSello(t) + '</div></div><div class="dias num">' + t.dias + '<small>' + (t.dias === 1 ? "día" : "días") + '</small></div></button>').join("")
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(SUCS[t.suc_des] || t.alias_des) + '</div><div class="f">folio ' + t.folio + " · " + pl(Number(t.piezas || 0), "pza", "pzas") + " · salió el " + thF(t.fecha) + vhSello(t) + '</div></div><div class="dias num">' + t.dias + '<small>' + (t.dias === 1 ? "día" : "días") + '</small></div></button>').join("")
     : '<div class="vacio">No hay mercancía en camino a Monterrey.</div>';
   $("#traspasos").querySelectorAll(".tras").forEach(b => b.addEventListener("click", () => abrirTraspaso(+b.dataset.suc, +b.dataset.id)));
 }
@@ -1091,12 +1101,12 @@ async function abrirTraspaso(suc, id) {
   abrirCajon("Folio " + t.folio, (SUCS[t.suc_ori] || t.alias_ori) + " → " + (SUCS[t.suc_des] || t.alias_des) + " · salió el " + thF(t.fecha), '<div class="vacio">Cargando…</div>');
   try {
     const det = await q("sicar_traspaso_detalle", "select=clave,descripcion,cantidad,borrado&suc=eq." + suc + "&tra_id=eq." + id + "&order=orden");
-    $("#cajonCuerpo").innerHTML = '<div class="kv"><span class="k">Estado</span><span class="v">' + esc(thEstadoTxt(t)) + '</span></div><h4>Artículos</h4>' +
+    $("#cajonCuerpo").innerHTML = '<div class="kv"><span class="k">Estado</span><span class="v">' + esc(thEstadoTxt(t)) + '</span></div><h4>Artículos</h4>' + (det.length ? "" : SIN_DET) +
       det.map(d => '<div class="art' + (d.borrado ? " borrado" : "") + '">' + fotoHtml(d.clave) + '<div><div class="c">' + esc(d.clave) + '</div><div class="d">' + esc(d.descripcion) + '</div></div><div class="i num">' + Number(d.cantidad) + ' pz</div></div>').join("") +
       '<div class="kv"><span class="k">Piezas</span><span class="v total num">' + Number(t.piezas || 0) + '</span></div>';
     if (trasConPrecio(t)) await trasPrecios(det);
     pdfCajon = () => pdfTraspaso(t, det); $("#btnPdfCajon").classList.remove("hidden");
-  } catch (e) { $("#cajonCuerpo").innerHTML = '<div class="aviso bad">' + esc(e.message) + '</div>'; }
+  } catch (e) { $("#cajonCuerpo").innerHTML = '<div class="aviso bad">No se pudo cargar el detalle: ' + esc(errHumano(e)) + '</div>'; }
 }
 
 
@@ -1169,11 +1179,11 @@ function thPintar() {
   const L = thFiltrar(), pz = L.filter(t => Number(t.status) !== -1).reduce((a, t) => a + Number(t.piezas || 0), 0);
   const cuenta = st => L.filter(t => Number(t.status) === st).length;
   $("#thRes").textContent = L.length + (L.length === 1 ? " traspaso" : " traspasos") + " del " + thF(TH.de) + " al " + thF(TH.a) +
-    (L.length ? " · " + cuenta(2) + " aplicados · " + cuenta(1) + " en camino · " + cuenta(-1) + " cancelados · " + pz + " piezas (sin cancelados)" : "");
+    (L.length ? " · " + cuenta(2) + " aplicados · " + cuenta(1) + " en camino · " + cuenta(-1) + " cancelados · " + pl(pz, "pieza", "piezas") + " (sin cancelados)" : "");
   const ET = {"1": "En camino", "2": "Aplicado", "-1": "Cancelado"};
   $("#thLista").innerHTML = L.length ? L.map(t => { const st = String(Number(t.status));
     return '<button class="tras' + (st === "-1" ? " cancel" : "") + '" data-suc="' + t.suc + '" data-id="' + t.tra_id + '"><div><div class="ruta">' + esc(thNombre(t.suc_ori, t.alias_ori)) +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(thNombre(t.suc_des, t.alias_des)) + '</div><div class="f num">folio ' + t.folio + " · " + Number(t.piezas || 0) + " pzas · envío " + thF(t.fecha) +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>' + esc(thNombre(t.suc_des, t.alias_des)) + '</div><div class="f num">folio ' + t.folio + " · " + pl(Number(t.piezas || 0), "pza", "pzas") + " · envío " + thF(t.fecha) +
       (st === "2" ? " · aplicación " + (t.fecha_apl ? thF(t.fecha_apl) : "sin fecha") : "") + (st === "-1" && t.fecha_can ? " · cancelado " + thF(t.fecha_can) : "") + vhSello(t) + '</div></div><span class="est e' + st + '">' + (ET[st] || "Estado " + st) + '</span></button>'; }).join("")
     : '<div class="vacio">' + (TH.filas.length ? "Ningún traspaso coincide con los filtros." : "No hubo traspasos en esas fechas.") + '</div>';
   $("#thLista").querySelectorAll(".tras").forEach(b => b.addEventListener("click", () => abrirTraspaso(+b.dataset.suc, +b.dataset.id)));
@@ -1233,7 +1243,7 @@ function vtPintarBarra(aviso) {
     return;
   }
   const sel = [...VT_SEL.values()], pz = sel.reduce((a, t) => a + Number(t.piezas || 0), 0);
-  b.innerHTML = '<span class="nota">' + (sel.length ? "<b>" + sel.length + (sel.length === 1 ? " traspaso" : " traspasos") + "</b> · " + pz + " piezas · folio" + (sel.length > 1 ? "s " : " ") + sel.map(t => t.folio).join(" + ") : "Toca los traspasos que vienen en la caja (puedes elegir varios).") + '</span>' +
+  b.innerHTML = '<span class="nota">' + (sel.length ? "<b>" + sel.length + (sel.length === 1 ? " traspaso" : " traspasos") + "</b> · " + pl(pz, "pieza", "piezas") + " · folio" + (sel.length > 1 ? "s " : " ") + sel.map(t => t.folio).join(" + ") : "Toca los traspasos que vienen en la caja (puedes elegir varios).") + '</span>' +
     '<button type="button" class="invbtn lleno" id="vtArrancar"' + (sel.length ? "" : " disabled") + '>Empezar verificación</button><button type="button" class="invbtn" id="vtCancelSel">Cancelar</button>' +
     (aviso ? '<div class="aviso bad">' + esc(aviso) + '</div>' : '');
   $("#vtArrancar").addEventListener("click", vtArrancar);
@@ -1331,7 +1341,7 @@ function vtPintarCapa(nueva) {
   const x = $("#vtIn"); if (!VT) { vtCerrarCapa(); return; }
   const tr = VT.tras, t = vtTot(), dest = vtNombreSuc(tr[0].suc_des, tr[0].alias_des);
   const rutas = [...new Set(tr.map(z => vtNombreSuc(z.suc_ori, z.alias_ori)))].join(", ") + " → " + dest;
-  const cab = '<h3>Verificación · folio' + (tr.length > 1 ? "s " : " ") + tr.map(z => z.folio).join(" + ") + '</h3><div class="vtSub">' + esc(rutas) + " · " + t.esp + " piezas según SICAR · empezada el " + vtFechaHora(VT.inicio) + '</div>';
+  const cab = '<h3>Verificación · folio' + (tr.length > 1 ? "s " : " ") + tr.map(z => z.folio).join(" + ") + '</h3><div class="vtSub">' + esc(rutas) + " · " + pl(t.esp, "pieza", "piezas") + " según SICAR · empezada el " + vtFechaHora(VT.inicio) + '</div>';
   if (VT.fin) { vtPintarResultado(x, cab); return; }
   const claves = Object.keys(VT.esp), extras = Object.keys(VT.esc).filter(c => !VT.esp[c]);
   const pend = claves.filter(c => (VT.esc[c] || 0) < VT.esp[c].n), comp = claves.filter(c => (VT.esc[c] || 0) >= VT.esp[c].n);
@@ -1388,7 +1398,7 @@ function vtComparar(v) {
 }
 function vtPintarResultado(x, cab) {
   const C = vtComparar(VT), bien = !C.faltan.length && !C.sobran.length;
-  x.innerHTML = cab + '<div class="vtRes ' + (bien ? "ok" : "mal") + '"><b>' + (bien ? "✓ Todo llegó completo." : "Hay diferencias.") + '</b> ' + C.t.esc + " piezas escaneadas de " + C.t.esp + " según SICAR" +
+  x.innerHTML = cab + '<div class="vtRes ' + (bien ? "ok" : "mal") + '"><b>' + (bien ? "✓ Todo llegó completo." : "Hay diferencias.") + '</b> ' + (C.t.esc === 1 ? "1 pieza escaneada de " : C.t.esc + " piezas escaneadas de ") + C.t.esp + " según SICAR" +
     (C.pzFaltan ? " · faltan " + C.pzFaltan : "") + (C.pzSobran ? " · sobran o no venían " + C.pzSobran : "") + ". Verificó " + esc(VT.quien) + " · terminada el " + vtFechaHora(VT.fin) + ".</div>" +
     '<div class="vtBtns"><button type="button" class="invbtn lleno" id="vtPdfOtra">Abrir el reporte PDF</button><button type="button" class="invbtn" id="vtCerrar">Cerrar</button></div>' +
     '<p style="font-size:13px;color:var(--ink-3)">Si la hoja no se abrió, permite las ventanas emergentes de esta página y toca «Abrir el reporte PDF». El reporte queda disponible en «Último reporte».</p>';
@@ -1427,7 +1437,7 @@ function vtPdf(v) {
     "@media print{.boton{display:none}body{margin:0}}tr{break-inside:avoid}" +
     '</style></head><body><button class="boton" onclick="print()">Imprimir / Guardar PDF</button>' +
     '<div class="enc"><h1>Verificación de traspaso · folio' + (tr.length > 1 ? "s " : " ") + esc(folios) + '<small>' +
-      tr.map(z => "Folio " + z.folio + ": " + esc(vtNombreSuc(z.suc_ori, z.alias_ori)) + " → " + esc(vtNombreSuc(z.suc_des, z.alias_des)) + ", salió el " + esc(z.fecha) + ", " + z.piezas + " pzas según SICAR").join("<br>") +
+      tr.map(z => "Folio " + z.folio + ": " + esc(vtNombreSuc(z.suc_ori, z.alias_ori)) + " → " + esc(vtNombreSuc(z.suc_des, z.alias_des)) + ", salió el " + esc(z.fecha) + ", " + pl(z.piezas, "pza", "pzas") + " según SICAR").join("<br>") +
       '<br>Verificó: <b>' + esc(v.quien || "—") + '</b>' + (v.cuenta ? " (" + esc(v.cuenta) + ")" : "") + " · empezó " + vtFechaHora(v.inicio) + " · terminó " + ff + '</small></h1><span class="logo">HANDYMAN</span></div>' +
     '<div class="res ' + (bien ? "ok" : "mal") + '"><b>' + (bien ? "COMPLETO: llegó todo lo que dice SICAR." : "CON DIFERENCIAS: revisar antes de aplicar el traspaso en SICAR.") + '</b></div>' +
     '<div class="kv"><div><b class="num">' + C.t.esp + '</b><span>piezas según SICAR</span></div><div><b class="num">' + C.t.esc + '</b><span>piezas recibidas (escaneadas)</span></div>' +
@@ -1540,7 +1550,7 @@ function vhPintar() {
   $("#vhLista").innerHTML = aviso + (L.length ? L.map(v => {
     const dif = (v.pz_faltan ? "faltaron " + v.pz_faltan : "") + (v.pz_faltan && v.pz_sobran ? " · " : "") + (v.pz_sobran ? "sobraron " + v.pz_sobran : "");
     return '<button class="vhIt" data-vh="' + v.id + '"><div><div class="ruta">Folio' + ((v.folios || "").includes("+") ? "s " : " ") + esc(v.folios || "") + '</div>' +
-      '<div class="f num">' + esc(vhFecha(v.fin)) + " · " + esc(v.quien || "sin nombre") + " · " + v.pz_recibidas + " de " + v.pz_sicar + " piezas" +
+      '<div class="f num">' + esc(vhFecha(v.fin)) + " · " + esc(v.quien || "sin nombre") + " · " + v.pz_recibidas + " de " + pl(v.pz_sicar, "pieza", "piezas") +
       (dif ? " · " + dif : "") + '</div></div><span class="est ' + (v.completo ? "e2" : "e-1") + '">' + (v.completo ? "Completo" : "Diferencias") + '</span></button>';
   }).join("") : '<div class="vacio">' + (VH.error ? "No se pudo leer: " + esc(VH.error) : "No hay verificaciones guardadas en esas fechas.") + '</div>');
   $("#vhLista").querySelectorAll("[data-vh]").forEach(b => b.addEventListener("click", () => vhAbrir(+b.dataset.vh, b)));
@@ -2306,7 +2316,7 @@ function czTotales() {
   }
   $("#czTotal").textContent = pesosC(c.total);
   const pz = CZ.items.reduce((a, it) => a + Number(it.n || 0), 0);
-  $("#czResumen").textContent = CZ.items.length ? CZ.items.length + (CZ.items.length === 1 ? " renglón · " : " renglones · ") + pz + " pzas" : "";
+  $("#czResumen").textContent = CZ.items.length ? CZ.items.length + (CZ.items.length === 1 ? " renglón · " : " renglones · ") + pl(pz, "pza", "pzas") : "";
 }
 const CZ_IVAS = {inc: "IVA incluido (desglosado)", mas: "+ IVA 16 %", sin: "Sin IVA"};
 function czPintaIva() {
